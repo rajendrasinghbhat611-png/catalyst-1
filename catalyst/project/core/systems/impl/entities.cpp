@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace systems {
 
@@ -55,13 +55,13 @@ namespace systems {
 			return 0;
 		}
 
-		const auto list_entry = g::memory.read<std::uintptr_t>( entity_list + ( static_cast< std::uintptr_t >( ( handle & 0x7fff ) >> 9 ) * 8 ) + 0x10 );
+		const auto list_entry = g::memory.read<std::uintptr_t>( entity_list + ( static_cast< std::uintptr_t >( ( handle & od::entity::chunk_mask ) >> od::entity::chunk_shift ) * od::entity::chunk_stride ) + od::entity::chunk_base );
 		if ( !list_entry )
 		{
 			return 0;
 		}
 
-		const auto entity = g::memory.read<std::uintptr_t>( list_entry + ( static_cast< std::uintptr_t >( handle & 0x1ff ) * 112 ) );
+		const auto entity = g::memory.read<std::uintptr_t>( list_entry + ( static_cast< std::uintptr_t >( handle & od::entity::index_mask ) * od::entity::stride ) );
 		if ( !entity || entity < 0x10000 )
 		{
 			return 0;
@@ -101,38 +101,38 @@ namespace systems {
 
 	std::uintptr_t entities::get_by_index( std::uintptr_t entity_list, int index ) const
 	{
-		const auto chunk_index = index >> 9;
-		const auto list_entry = g::memory.read<std::uintptr_t>( entity_list + ( static_cast< std::uintptr_t >( chunk_index ) * 8 ) + 0x10 );
+		const auto chunk_index = index >> od::entity::chunk_shift;
+		const auto list_entry = g::memory.read<std::uintptr_t>( entity_list + ( static_cast< std::uintptr_t >( chunk_index ) * od::entity::chunk_stride ) + od::entity::chunk_base );
 
 		if ( !list_entry )
 		{
 			return 0;
 		}
 
-		return g::memory.read<std::uintptr_t>( list_entry + ( static_cast< std::uintptr_t >( index & 0x1ff ) * 112 ) );
+		return g::memory.read<std::uintptr_t>( list_entry + ( static_cast< std::uintptr_t >( index & od::entity::index_mask ) * od::entity::stride ) );
 	}
 
 	std::uint32_t entities::get_schema_hash( std::uintptr_t entity ) const
 	{
-		const auto entity_identity = g::memory.read<std::uintptr_t>( entity + 0x10 );
+		const auto entity_identity = g::memory.read<std::uintptr_t>( entity + od::entity::identity );
 		if ( !entity_identity )
 		{
 			return 0;
 		}
 
-		const auto class_info = g::memory.read<std::uintptr_t>( entity_identity + 0x8 );
+		const auto class_info = g::memory.read<std::uintptr_t>( entity_identity + od::entity::identity_class );
 		if ( !class_info )
 		{
 			return 0;
 		}
 
-		const auto name_container = g::memory.read<std::uintptr_t>( class_info + 0x8 );
+		const auto name_container = g::memory.read<std::uintptr_t>( class_info + od::entity::class_name );
 		if ( !name_container )
 		{
 			return 0;
 		}
 
-		const auto schema_name = g::memory.read<std::uintptr_t>( name_container + 0x8 );
+		const auto schema_name = g::memory.read<std::uintptr_t>( name_container + od::entity::name_ptr );
 		if ( !schema_name )
 		{
 			return 0;
@@ -209,6 +209,9 @@ namespace systems {
 		case "C_Inferno"_hash:
 		case "C_DecoyProjectile"_hash:
 			return type::projectile;
+
+		case "C_PlantedC4"_hash:
+			return type::bomb;
 
 		default:
 			return type::unknown;

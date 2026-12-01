@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace systems {
 
@@ -69,7 +69,7 @@ namespace systems {
 
 				this->m_weapon.store( active_weapon );
 
-				const auto vdata = g::memory.read<std::uintptr_t>( active_weapon + SCHEMA( "C_BaseEntity", "m_nSubclassID"_hash ) + 0x8 );
+				const auto vdata = g::memory.read<std::uintptr_t>( active_weapon + SCHEMA( "C_BaseEntity", "m_nSubclassID"_hash ) + od::pawn::subclass_vdata );
 				if ( !vdata )
 				{
 					this->m_weapon_vdata.store( 0 );

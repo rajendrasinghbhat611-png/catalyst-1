@@ -2,13 +2,27 @@
 
 namespace features::combat {
 
+	// injected clicks follow the OS cursor, so never fire unless the game owns it
+	static bool game_focused( )
+	{
+		const auto foreground = ::GetForegroundWindow( );
+		if ( !foreground )
+		{
+			return false;
+		}
+
+		DWORD pid{};
+		::GetWindowThreadProcessId( foreground, &pid );
+		return pid && pid == g::memory.id( );
+	}
+
 	void legit::on_render( zdraw::draw_list& draw_list )
 	{
 		const auto eye_pos = systems::g_view.origin( );
 		const auto view_angles = systems::g_view.angles( );
 
 		const auto& ctx = g_shared.ctx( );
-		const auto& cfg = settings::g_combat.get( ctx.weapon_type );
+		const auto& cfg = settings::g_combat.cfg;
 
 		if ( !ctx.valid )
 		{
@@ -16,7 +30,7 @@ namespace features::combat {
 		}
 
 		const auto valid_weapon = cstypes::is_weapon_valid( ctx.weapon_type );
-		if ( valid_weapon && settings::g_combat.m_other.penetration_crosshair )
+		if ( valid_weapon && settings::g_combat.m_other.penetration_crosshair && systems::g_bvh.valid( ) )
 		{
 			this->draw_penetration_crosshair( draw_list, eye_pos, view_angles );
 		}
@@ -34,6 +48,31 @@ namespace features::combat {
 
 	void legit::tick( )
 	{
+		// release an in-flight ragebot shot even if the key or context disappears
+		if ( this->m_rage_held )
+		{
+			const auto& active_ctx = g_shared.ctx( );
+			const auto key_down = !this->m_rage_key || ( GetAsyncKeyState( this->m_rage_key ) & 0x8000 ) != 0;
+
+			if ( g::menu.is_open( ) || !active_ctx.valid || !key_down || active_ctx.current_time >= this->m_rage_release_time )
+			{
+				g::input.inject_mouse( 0, 0, input::left_up );
+				this->m_rage_held = false;
+			}
+		}
+
+		// keep injected buttons released while the menu has focus
+		if ( g::menu.is_open( ) )
+		{
+			if ( this->m_trigger_held )
+			{
+				g::input.inject_mouse( 0, 0, input::left_up );
+				this->m_trigger_held = false;
+			}
+
+			return;
+		}
+
 		if ( !this->m_rng_seeded )
 		{
 			this->m_rng.seed( static_cast< int >( std::chrono::steady_clock::now( ).time_since_epoch( ).count( ) & 0x7fffffff ) );
@@ -56,6 +95,12 @@ namespace features::combat {
 			return;
 		}
 
+		if ( !game_focused( ) )
+		{
+			this->m_aim_error = {};
+			return;
+		}
+
 		const auto eye_pos = systems::g_view.origin( );
 		const auto view_angles = systems::g_view.angles( );
 		const auto players = systems::g_collector.players( );
@@ -69,7 +114,7 @@ namespace features::combat {
 		}
 
 		const auto valid_weapon = cstypes::is_weapon_valid( ctx.weapon_type );
-		const auto& cfg = settings::g_combat.get( ctx.weapon_type );
+		const auto& cfg = settings::g_combat.cfg;
 
 		if ( !valid_weapon )
 		{
@@ -78,18 +123,25 @@ namespace features::combat {
 
 		if ( !ctx.is_reloading && ctx.weapon_ready )
 		{
-			if ( cfg.aimbot.enabled )
+			if ( cfg.ragebot.enabled )
 			{
-				const auto target = this->select_target( eye_pos, view_angles, players, cfg );
-				if ( target.player )
-				{
-					this->aimbot( eye_pos, view_angles, target, cfg.aimbot );
-				}
+				this->ragebot( eye_pos, view_angles, players, cfg );
 			}
-
-			if ( cfg.triggerbot.enabled )
+			else
 			{
-				this->triggerbot( eye_pos, view_angles, players, cfg.triggerbot );
+				if ( cfg.aimbot.enabled )
+				{
+					const auto target = this->select_target( eye_pos, view_angles, players, cfg );
+					if ( target.player )
+					{
+						this->aimbot( eye_pos, view_angles, target, cfg.aimbot );
+					}
+				}
+
+				if ( cfg.triggerbot.enabled )
+				{
+					this->triggerbot( eye_pos, view_angles, players, cfg.triggerbot );
+				}
 			}
 		}
 	}
@@ -173,7 +225,7 @@ namespace features::combat {
 			}
 
 			const auto trace = systems::g_bvh.trace_ray( eye_pos, pos );
-			const auto visible = !trace.hit || trace.fraction > 0.97f;
+			const auto visible = !systems::g_bvh.valid( ) || !trace.hit || trace.fraction > 0.97f;
 
 			if ( visible )
 			{
@@ -410,6 +462,97 @@ namespace features::combat {
 		}
 	}
 
+	void legit::ragebot( const math::vector3& eye_pos, const math::vector3& view_angles, const std::vector<systems::collector::player>& players, const settings::combat::group_config& cfg )
+	{
+		const auto& rcfg = cfg.ragebot;
+
+		if ( !( GetAsyncKeyState( rcfg.key ) & 0x8000 ) )
+		{
+			return;
+		}
+
+		const auto& ctx = g_shared.ctx( );
+		const auto prediction_time = rcfg.predictive ? g_shared.get_prediction_time( ) : 0.0f;
+		const auto want_head = static_cast< bool >( rcfg.head_only );
+
+		const systems::collector::player* best{};
+		math::vector3 best_point{};
+		auto best_fov = static_cast< float >( rcfg.fov );
+
+		for ( const auto& player : players )
+		{
+			if ( !systems::g_local.is_enemy( player.team ) || player.invulnerable || player.hitboxes.count <= 0 )
+			{
+				continue;
+			}
+
+			const auto bones = systems::g_bones.get( player.bone_cache );
+			if ( !bones.is_valid( ) )
+			{
+				continue;
+			}
+
+			const auto velocity = rcfg.predictive
+				? g::memory.read< math::vector3 >( player.pawn + SCHEMA( "C_BaseEntity", "m_vecAbsVelocity"_hash ) )
+				: math::vector3{};
+
+			for ( const auto& hb : player.hitboxes )
+			{
+				if ( hb.index < 0 || hb.bone < 0 )
+				{
+					continue;
+				}
+
+				if ( want_head && systems::g_hitboxes.hitgroup_from_hitbox( hb.index ) != 1 )
+				{
+					continue;
+				}
+
+				const auto bone_pos = bones.get_position( hb.bone );
+				const auto bone_rot = bones.get_rotation( hb.bone );
+				const auto point = bone_pos + bone_rot.rotate_vector( ( hb.mins + hb.maxs ) * 0.5f ) + velocity * prediction_time;
+
+				const auto fov = math::helpers::calculate_fov( view_angles, eye_pos, point );
+				if ( fov <= best_fov )
+				{
+					best_fov = fov;
+					best = &player;
+					best_point = point;
+				}
+			}
+		}
+
+		if ( !best )
+		{
+			return;
+		}
+
+		const auto desired = math::helpers::calculate_angle( eye_pos, best_point );
+
+		if ( g::offsets.view_angles )
+		{
+			auto angles = desired;
+			angles.x = std::clamp( angles.x, -89.0f, 89.0f );
+			angles.y = math::helpers::normalize_yaw( angles.y );
+			angles.z = 0.0f;
+
+			g::memory.write< math::vector3 >( g::offsets.view_angles, angles );
+		}
+
+		if ( rcfg.autofire )
+		{
+			if ( ctx.cycle_time > 0.0f && ctx.current_time - ctx.last_shot_time < ctx.cycle_time )
+			{
+				return;
+			}
+
+			g::input.inject_mouse( 0, 0, input::left_down );
+			this->m_rage_held = true;
+			this->m_rage_key = rcfg.key;
+			this->m_rage_release_time = ctx.current_time + 0.05f;
+		}
+	}
+
 	void legit::zeusbot( const math::vector3& eye_pos, const math::vector3& view_angles, const std::vector<systems::collector::player>& players )
 	{
 		const auto& cfg = settings::g_combat.m_other.m_zeusbot;
@@ -607,7 +750,7 @@ namespace features::combat {
 				}
 
 				const auto vis_trace = systems::g_bvh.trace_ray( eye_pos, capsule_center );
-				const auto visible = !vis_trace.hit || vis_trace.fraction > 0.97f;
+				const auto visible = !systems::g_bvh.valid( ) || !vis_trace.hit || vis_trace.fraction > 0.97f;
 
 				if ( visible )
 				{
@@ -666,6 +809,7 @@ namespace features::combat {
 		}
 
 		const auto result = this->trace_crosshair( eye_pos, view_angles, players, cfg );
+
 		if ( !result.player )
 		{
 			this->m_trigger_waiting = false;

@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace features::combat {
 
@@ -418,7 +418,7 @@ namespace features::combat {
 			return;
 		}
 
-		ctx.weapon_vdata = g::memory.read<std::uintptr_t>( ctx.weapon + SCHEMA( "C_BaseEntity", "m_nSubclassID"_hash ) + 0x8 );
+		ctx.weapon_vdata = g::memory.read<std::uintptr_t>( ctx.weapon + SCHEMA( "C_BaseEntity", "m_nSubclassID"_hash ) + od::pawn::subclass_vdata );
 		if ( !ctx.weapon_vdata )
 		{
 			std::unique_lock lock( this->m_ctx_mutex );
@@ -437,7 +437,7 @@ namespace features::combat {
 		const auto global_vars = g::memory.read<std::uintptr_t>( g::offsets.global_vars );
 		if ( global_vars )
 		{
-			ctx.current_time = g::memory.read<float>( global_vars + 0x30 );
+			ctx.current_time = g::memory.read<float>( global_vars + od::gvars::curtime );
 		}
 
 		ctx.cycle_time = g::memory.read<float>( ctx.weapon_vdata + SCHEMA( "CCSWeaponBaseVData", "m_flCycleTime"_hash ) );
@@ -651,7 +651,7 @@ namespace features::combat {
 
 		const auto ping = g::memory.read<int>( controller + SCHEMA( "CCSPlayerController", "m_iPing"_hash ) );
 		const auto latency = static_cast< float >( ping ) * 0.001f;
-		const auto interp_time = g::memory.read<float>( pawn + 0x290 ); // client @ 48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC ? 49 63 D8 48 8B F1
+		const auto interp_time = g::memory.read<float>( pawn + od::pawn::interp_time ); // client @ 48 89 5C 24 ? 48 89 74 24 ? 57 48 83 EC ? 49 63 D8 48 8B F1
 
 		return latency * 0.5f + interp_time;
 	}

@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace threads {
 
@@ -20,7 +20,7 @@ namespace threads {
 				const auto global_vars = g::memory.read<std::uintptr_t>( g::offsets.global_vars );
 				if ( global_vars )
 				{
-					const auto map_ptr = g::memory.read<std::uintptr_t>( global_vars + 0x188 );
+					const auto map_ptr = g::memory.read<std::uintptr_t>( global_vars + od::gvars::map_name );
 					const auto current_map = map_ptr ? g::memory.read_string( map_ptr ) : std::string{};
 
 					if ( !current_map.empty( ) && current_map != "<empty>" && current_map != last_map ) 
@@ -55,7 +55,7 @@ namespace threads {
 
 		while ( true )
 		{
-			if ( systems::g_local.valid( ) && systems::g_bvh.valid( ) )
+			if ( systems::g_local.valid( ) )
 			{
 				features::combat::g_shared.tick( );
 				features::combat::g_legit.tick( );

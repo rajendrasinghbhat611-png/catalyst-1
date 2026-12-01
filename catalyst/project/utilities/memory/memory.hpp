@@ -5,6 +5,13 @@ class memory
 public:
 	bool initialize( std::wstring_view process_name );
 	bool read( std::uintptr_t address, void* buffer, std::size_t size ) const;
+	bool write( std::uintptr_t address, const void* buffer, std::size_t size ) const;
+
+	template <typename T>
+	bool write( std::uintptr_t address, const T& value ) const
+	{
+		return this->write( address, &value, sizeof( T ) );
+	}
 
 	template <typename T>
 	T read( std::uintptr_t address ) const
@@ -43,6 +50,7 @@ public:
 	std::uintptr_t get_module( std::string_view name ) const;
 
 	[[nodiscard]] void* handle( ) const { return this->m_handle; }
+	[[nodiscard]] std::uint32_t id( ) const { return this->m_id; }
 
 private:
 	std::uint32_t m_id{};

@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace systems {
 
@@ -10,7 +10,7 @@ namespace systems {
 			return 0;
 		}
 
-		const auto convars_ptr = g::memory.read<std::uintptr_t>( cvar + 0x50 );
+		const auto convars_ptr = g::memory.read<std::uintptr_t>( cvar + od::convar::value_ptr );
 		if ( !convars_ptr )
 		{
 			return 0;
@@ -53,7 +53,7 @@ namespace systems {
 			return T{};
 		}
 
-		return g::memory.read<T>( cvar_ptr + 0x58 );
+		return g::memory.read<T>( cvar_ptr + od::convar::value );
 	}
 
 	template int convars::get<int>( std::uintptr_t );

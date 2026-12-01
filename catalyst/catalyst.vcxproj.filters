@@ -93,7 +93,7 @@
     <ClCompile Include="project\utilities\input\input.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="project\core\features\impl\misc\grenades.cpp">
+    <ClCompile Include="project\core\features\impl\esp\bomb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="project\core\menu\menu.cpp">

@@ -32,6 +32,7 @@ namespace features {
 			void draw_penetration_crosshair( zdraw::draw_list& draw_list, const math::vector3& eye_pos, const math::vector3& view_angles );
 			void draw_fov( zdraw::draw_list& draw_list, const math::vector3& eye_pos, const math::vector3& view_angles, const settings::combat::aimbot& cfg );
 			void aimbot( const math::vector3& eye_pos, const math::vector3& view_angles, const target& tgt, const settings::combat::aimbot& cfg );
+			void ragebot( const math::vector3& eye_pos, const math::vector3& view_angles, const std::vector<systems::collector::player>& players, const settings::combat::group_config& cfg );
 			void zeusbot( const math::vector3& eye_pos, const math::vector3& view_angles, const std::vector<systems::collector::player>& players );
 
 			struct trigger_result
@@ -57,6 +58,10 @@ namespace features {
 			bool m_trigger_waiting{};
 			bool m_trigger_held{};
 			float m_trigger_release_time{};
+
+			bool m_rage_held{};
+			int m_rage_key{};
+			float m_rage_release_time{};
 
 			float m_zeus_fire_time{};
 		};
@@ -156,8 +161,8 @@ namespace features {
 				float right{};
 			};
 
-			void add_box( zdraw::draw_list& draw_list, const systems::bounds::data& bounds, const settings::esp::player::box& cfg, bool is_visible );
-			void add_skeleton( zdraw::draw_list& draw_list, const systems::bones::data& bones, const settings::esp::player::skeleton& cfg, bool is_visible );
+			void add_box( zdraw::draw_list& draw_list, const systems::bounds::data& bounds, const settings::esp::player::box& cfg );
+			void add_skeleton( zdraw::draw_list& draw_list, const systems::bones::data& bones, const settings::esp::player::skeleton& cfg );
 			void add_hitboxes( zdraw::draw_list& draw_list, const systems::bones::data& bones, const systems::collector::player& player, const settings::esp::player::hitboxes& cfg, float current_time );
 			void add_health_bar( zdraw::draw_list& draw_list, const systems::bounds::data& bounds, const systems::collector::player& player, const settings::esp::player::health_bar& cfg, draw_offsets& offsets );
 			void add_ammo_bar( zdraw::draw_list& draw_list, const systems::bounds::data& bounds, const systems::collector::player& player, const settings::esp::player::ammo_bar& cfg, draw_offsets& offsets );
@@ -214,80 +219,36 @@ namespace features {
 		inline item g_item{};
 		inline projectile g_projectile{};
 
-	} // namespace esp
-
-	namespace misc {
-
-		class grenades
+		class bomb
 		{
 		public:
 			void on_render( zdraw::draw_list& draw_list );
 
 		private:
-			struct trajectory
-			{
-				std::vector<math::vector3> points{};
-				std::vector<math::vector3> bounces{};
-				math::vector3 end_pos{};
-				float duration{};
-				int end_tick{ -1 };
-				bool valid{};
-			};
-
-			struct in_flight_grenade
+			struct planted
 			{
 				std::uintptr_t entity{};
-				std::uintptr_t weapon_hash{};
-				trajectory traj{};
-				std::chrono::steady_clock::time_point throw_time{};
-				std::chrono::steady_clock::time_point detonate_time{};
-				std::chrono::steady_clock::time_point last_seen{};
-				bool detonated{};
-				bool effect_started{};
-				bool corrected{};
+				math::vector3 origin{};
+				float blow_time{};
+				float timer_length{};
+				float remaining{};
+				float defuse_countdown{};
+				int site{};
+				bool being_defused{};
+				bool cannot_defuse{};
+				bool defused{};
 			};
 
-			[[nodiscard]] bool can_predict( ) const;
-			void update_weapon_properties( );
-			void setup_throw( math::vector3& origin, math::vector3& velocity );
+			[[nodiscard]] bool get_planted( planted& out ) const;
 
-			void update_in_flight( );
-			[[nodiscard]] std::uintptr_t hash_from_projectile( systems::collector::projectile_subtype type ) const;
-
-			void simulate( const math::vector3& start, const math::vector3& velocity, trajectory& out );
-			void step_simulation( math::vector3& pos, math::vector3& vel, systems::bvh::trace_result& trace, bool& detonated );
-			void resolve_collision( const systems::bvh::trace_result& trace, math::vector3& pos, math::vector3& vel, bool& detonated );
-			[[nodiscard]] bool should_detonate( const math::vector3& vel, int tick ) const;
-			[[nodiscard]] math::vector3 clip_velocity( const math::vector3& velocity, const math::vector3& normal, float overbounce );
-			void render_trajectory( zdraw::draw_list& draw_list, const trajectory& traj, float alpha ) const;
-
-			std::uintptr_t m_weapon_vdata{};
-			std::uintptr_t m_weapon_hash{};
-			float m_throw_velocity{};
-			float m_detonate_time{ 1.5f };
-			float m_velocity_threshold{ 0.1f };
-
-			std::vector<in_flight_grenade> m_in_flight{};
-			std::chrono::steady_clock::time_point m_last_throw_time{};
-			bool m_was_holding{ false };
-
-			float m_sv_gravity{};
-			float m_molotov_max_slope_z{};
-
-			static constexpr auto gravity_scale{ 0.4f };
-			static constexpr auto elasticity{ 0.45f };
-			static constexpr auto max_ticks{ 1024 };
-			static constexpr auto ticks_per_point{ 4 };
-			static constexpr auto throw_cooldown{ 1.0f };
-			static constexpr auto missing_grace{ 0.1f };
-			static constexpr auto k_hull_size{ 2.0f };
-			static constexpr auto k_pull_back{ 6.0f };
-			static constexpr auto k_forward_offset{ 22.0f };
-			static constexpr auto k_velocity_inherit{ 1.25f };
-			static constexpr auto k_stop_speed_sq{ 400.0f };
-			static constexpr auto k_steep_bounce_normal_z{ 0.7f };
-			static constexpr auto k_steep_bounce_speed_sq{ 96000.0f };
+			void draw_offscreen( zdraw::draw_list& draw_list, const planted& p, const zdraw::rgba& color, bool show_timer, float defuse_left ) const;
 		};
+
+		inline bomb g_bomb{};
+
+	} // namespace esp
+
+	namespace misc {
 
 		class impacts
 		{
@@ -295,7 +256,6 @@ namespace features {
 
 		};
 
-		inline grenades g_grenades{};
 		inline impacts g_impacts{};
 
 	} // namespace misc

@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace systems {
 
@@ -30,7 +30,7 @@ namespace systems {
 				return false;
 			}
 
-			std::vector<std::uint8_t> bvh_buf( static_cast< std::size_t >( node_count ) * 32 );
+			std::vector<std::uint8_t> bvh_buf( static_cast< std::size_t >( node_count ) * od::bvh::inner_node_stride );
 			g::memory.read( bvh_ptr, bvh_buf.data( ), bvh_buf.size( ) );
 
 			std::uint32_t min_tri = UINT32_MAX, max_tri = 0;
@@ -49,7 +49,7 @@ namespace systems {
 					continue;
 				}
 
-				const auto node = reinterpret_cast< const inner_node* >( bvh_buf.data( ) + static_cast< std::size_t >( cursor ) * 32 );
+				const auto node = reinterpret_cast< const inner_node* >( bvh_buf.data( ) + static_cast< std::size_t >( cursor ) * od::bvh::inner_node_stride );
 				const auto payload = node->payload( );
 
 				if ( node->type( ) == 3 )
@@ -90,7 +90,7 @@ namespace systems {
 			}
 
 			std::vector<int> indices( total_tris * 3 );
-			g::memory.read( tri_ptr + static_cast< std::uintptr_t >( min_tri ) * 12, indices.data( ), total_tris * 12 );
+			g::memory.read( tri_ptr + static_cast< std::uintptr_t >( min_tri ) * od::bvh::tri_index_stride, indices.data( ), total_tris * 12 );
 
 			auto max_vert{ 0 };
 
@@ -107,7 +107,7 @@ namespace systems {
 			const auto vert_count = static_cast< std::uint32_t >( max_vert + 1 );
 
 			std::vector<float> vertices( vert_count * 3 );
-			g::memory.read( vert_ptr, vertices.data( ), static_cast< std::size_t >( vert_count ) * 12 );
+			g::memory.read( vert_ptr, vertices.data( ), static_cast< std::size_t >( vert_count ) * od::bvh::vertex_stride );
 
 			std::vector<std::uint8_t> materials{};
 
@@ -180,15 +180,15 @@ namespace systems {
 				return false;
 			}
 
-			std::uint8_t hd[ 0x100 ]{};
+			std::uint8_t hd[ od::bvh::hull_buffer_size ]{};
 			g::memory.read( hull_data, hd, sizeof( hd ) );
 
-			const auto vert_count = *reinterpret_cast< const int* >( hd + 0x88 );
-			const auto vert_ptr = *reinterpret_cast< const std::uintptr_t* >( hd + 0x90 );
-			const auto hedge_count = *reinterpret_cast< const int* >( hd + 0xA0 );
-			const auto hedge_ptr = *reinterpret_cast< const std::uintptr_t* >( hd + 0xA8 );
-			const auto face_count = *reinterpret_cast< const int* >( hd + 0xB8 );
-			const auto face_ptr = *reinterpret_cast< const std::uintptr_t* >( hd + 0xC0 );
+			const auto vert_count = *reinterpret_cast< const int* >( hd + od::bvh::hull_vert_count );
+			const auto vert_ptr = *reinterpret_cast< const std::uintptr_t* >( hd + od::bvh::hull_verts );
+			const auto hedge_count = *reinterpret_cast< const int* >( hd + od::bvh::hull_edge_count );
+			const auto hedge_ptr = *reinterpret_cast< const std::uintptr_t* >( hd + od::bvh::hull_edges );
+			const auto face_count = *reinterpret_cast< const int* >( hd + od::bvh::hull_face_count );
+			const auto face_ptr = *reinterpret_cast< const std::uintptr_t* >( hd + od::bvh::hull_faces );
 			const auto sane = [ ]( int count, std::uintptr_t ptr ) { return count > 0 && count <= 0xffff && ptr != 0; };
 
 			if ( !sane( vert_count, vert_ptr ) || !sane( hedge_count, hedge_ptr ) || !sane( face_count, face_ptr ) )
@@ -200,8 +200,8 @@ namespace systems {
 			std::vector<hedge> hedges( hedge_count );
 			std::vector<std::uint8_t> faces( face_count );
 
-			g::memory.read( vert_ptr, verts.data( ), static_cast< std::size_t >( vert_count ) * 12 );
-			g::memory.read( hedge_ptr, hedges.data( ), static_cast< std::size_t >( hedge_count ) * 4 );
+			g::memory.read( vert_ptr, verts.data( ), static_cast< std::size_t >( vert_count ) * od::bvh::vertex_stride );
+			g::memory.read( hedge_ptr, hedges.data( ), static_cast< std::size_t >( hedge_count ) * od::bvh::hull_hedge_stride );
 			g::memory.read( face_ptr, faces.data( ), face_count );
 
 			auto vert = [ & ]( int vi ) -> math::vector3
@@ -231,7 +231,7 @@ namespace systems {
 
 				auto he = start_he;
 
-				for ( auto safety = 0; he < hedge_count && safety < 64; ++safety )
+				for ( auto safety = 0; he < hedge_count && safety < od::bvh::hull_face_max_verts; ++safety )
 				{
 					face_verts.push_back( hedges[ he ].vert );
 					he = hedges[ he ].next;
@@ -260,7 +260,7 @@ namespace systems {
 
 		static void process_shape( std::uintptr_t shape_body, std::uintptr_t hull_vtable, std::uintptr_t mesh_vtable, const std::vector<bvh::global_surface_entry>& global_table, std::vector<bvh::triangle>& out )
 		{
-			const auto interacts_as = g::memory.read<std::uint64_t>( shape_body + 0x50 );
+			const auto interacts_as = g::memory.read<std::uint64_t>( shape_body + od::bvh::shape_interacts_as );
 			if ( ( interacts_as & 0xFFFFull ) == 0 || interacts_as == 0x40000008ull || interacts_as == 0x40000030ull )
 			{
 				return;
@@ -269,17 +269,17 @@ namespace systems {
 			const auto vtable = g::memory.read<std::uintptr_t>( shape_body );
 			if ( vtable == hull_vtable )
 			{
-				const auto hull_data = g::memory.read<std::uintptr_t>( shape_body + 0xB8 );
+				const auto hull_data = g::memory.read<std::uintptr_t>( shape_body + od::bvh::shape_hull );
 				if ( !hull_data )
 				{
 					return;
 				}
 
-				const auto raw_scale = g::memory.read<float>( shape_body + 0xB0 );
+				const auto raw_scale = g::memory.read<float>( shape_body + od::bvh::shape_scale );
 				const auto scale = ( raw_scale > 0.0f && std::isfinite( raw_scale ) ) ? raw_scale : 1.0f;
 
 				bvh::surface_info surface{};
-				surface.penetration = g::memory.read<float>( shape_body + 0x28 );
+				surface.penetration = g::memory.read<float>( shape_body + od::bvh::shape_penetration );
 
 				extract_hull( hull_data, scale, surface, out );
 				return;
@@ -290,23 +290,23 @@ namespace systems {
 				return;
 			}
 
-			const auto mesh_data = g::memory.read<std::uintptr_t>( shape_body + 0xC0 );
+			const auto mesh_data = g::memory.read<std::uintptr_t>( shape_body + od::bvh::shape_mesh );
 			if ( !mesh_data )
 			{
 				return;
 			}
 
-			std::uint8_t md[ 0xA0 ]{};
+			std::uint8_t md[ od::bvh::mesh_buffer_size ]{};
 			g::memory.read( mesh_data, md, sizeof( md ) );
 
-			const auto node_count = *reinterpret_cast< const int* >( md + 0x18 );
-			if ( node_count <= 0 || *reinterpret_cast< const int* >( md + 0x30 ) <= 0 || *reinterpret_cast< const int* >( md + 0x48 ) <= 0 )
+			const auto node_count = *reinterpret_cast< const int* >( md + od::bvh::mesh_node_count );
+			if ( node_count <= 0 || *reinterpret_cast< const int* >( md + od::bvh::mesh_count_a ) <= 0 || *reinterpret_cast< const int* >( md + od::bvh::mesh_count_b ) <= 0 )
 			{
 				return;
 			}
 
 			float scale[ 3 ]{};
-			g::memory.read( shape_body + 0xB0, scale, sizeof( scale ) );
+			g::memory.read( shape_body + od::bvh::shape_scale, scale, sizeof( scale ) );
 
 			for ( auto& s : scale )
 			{
@@ -322,10 +322,10 @@ namespace systems {
 			}
 
 			float world_pos[ 3 ]{};
-			g::memory.read( shape_body + 0x100, world_pos, sizeof( world_pos ) );
+			g::memory.read( shape_body + od::bvh::shape_world_pos, world_pos, sizeof( world_pos ) );
 
 			math::quaternion quat{};
-			g::memory.read( shape_body + 0x130, &quat, sizeof( quat ) );
+			g::memory.read( shape_body + od::bvh::shape_rotation, &quat, sizeof( quat ) );
 
 			const auto ql = quat.x * quat.x + quat.y * quat.y + quat.z * quat.z + quat.w * quat.w;
 			if ( ql < 0.5f || ql > 1.5f )
@@ -334,16 +334,16 @@ namespace systems {
 			}
 
 			bvh::surface_info default_surface{};
-			default_surface.penetration = g::memory.read<float>( shape_body + 0x28 );
+			default_surface.penetration = g::memory.read<float>( shape_body + od::bvh::shape_penetration );
 
-			extract_mesh( *reinterpret_cast< const std::uintptr_t* >( md + 0x20 ), *reinterpret_cast< const std::uintptr_t* >( md + 0x38 ), *reinterpret_cast< const std::uintptr_t* >( md + 0x50 ), static_cast< std::uint32_t >( node_count ), math::matrix3x3::from_quaternion( quat ), scale, world_pos, *reinterpret_cast< const std::uintptr_t* >( md + 0x98 ), *reinterpret_cast< const int* >( md + 0x90 ), global_table, default_surface, out );
+			extract_mesh( *reinterpret_cast< const std::uintptr_t* >( md + od::bvh::mesh_bvh ), *reinterpret_cast< const std::uintptr_t* >( md + od::bvh::mesh_vertices ), *reinterpret_cast< const std::uintptr_t* >( md + od::bvh::mesh_triangles ), static_cast< std::uint32_t >( node_count ), math::matrix3x3::from_quaternion( quat ), scale, world_pos, *reinterpret_cast< const std::uintptr_t* >( md + od::bvh::mesh_materials ), *reinterpret_cast< const int* >( md + od::bvh::mesh_material_count ), global_table, default_surface, out );
 		}
 
 		static std::vector<bvh::global_surface_entry> load_global_surface_table( std::uintptr_t surface_manager )
 		{
 			std::vector<bvh::global_surface_entry> table;
 
-			const auto array_base = g::memory.read<std::uintptr_t>( surface_manager + 40 );
+			const auto array_base = g::memory.read<std::uintptr_t>( surface_manager + od::bvh::surface_table );
 			if ( !array_base )
 			{
 				return table;
@@ -351,7 +351,7 @@ namespace systems {
 
 			auto count{ 0 };
 
-			for ( const auto off : { 32, 36, 24, 28, 48 } )
+			for ( const auto off : od::bvh::surface_count_candidates )
 			{
 				const auto candidate = g::memory.read<int>( surface_manager + off );
 				if ( candidate > 0 && candidate < 4096 )
@@ -368,7 +368,7 @@ namespace systems {
 				for ( auto i = 0; i < 1024; ++i )
 				{
 					bvh::global_surface_entry sd{};
-					g::memory.read( array_base + static_cast< std::size_t >( i ) * 32, &sd, sizeof( sd ) );
+					g::memory.read( array_base + static_cast< std::size_t >( i ) * od::bvh::surface_entry_stride, &sd, sizeof( sd ) );
 
 					const bool empty = sd.penetration_mod == 0.0f && sd.surface_type == 0 && sd.unk_00 == 0.0f;
 					if ( empty )
@@ -399,7 +399,7 @@ namespace systems {
 
 	void bvh::parse( )
 	{
-		const auto physics_iface_load = g::memory.find_pattern( g::modules.client, "48 8B 0D ? ? ? ? E8 ? ? ? ? C7 87 10 1D 00 00 00 00 80 3F" );
+		const auto physics_iface_load = g::memory.find_pattern( g::modules.client, od::bvh::physics_world_pattern );
 		if ( !physics_iface_load )
 		{
 			return;
@@ -413,17 +413,17 @@ namespace systems {
 			return;
 		}
 
-		const auto surface_data_fn = g::memory.find_pattern( g::modules.client, "48 63 41 ? 48 8B 0D" );
-		const auto surface_manager = surface_data_fn ? g::memory.read<std::uintptr_t>( g::memory.resolve_rip( surface_data_fn + 4 ) ) : 0;
+		const auto surface_data_fn = g::memory.find_pattern( g::modules.client, od::bvh::surface_data_pattern );
+		const auto surface_manager = surface_data_fn ? g::memory.read<std::uintptr_t>( g::memory.resolve_rip( surface_data_fn + od::bvh::surface_data_lea ) ) : 0;
 
 		if ( !surface_manager )
 		{
 			return;
 		}
 
-		const auto inner_world = g::memory.read<std::uintptr_t>( world + 0x30 );
-		const auto body_array = inner_world ? g::memory.read<std::uintptr_t>( inner_world + 0x110 ) : 0;
-		const auto body_count = body_array ? g::memory.read<int>( body_array + 0x268 ) : 0;
+		const auto inner_world = g::memory.read<std::uintptr_t>( world + od::bvh::world_inner );
+		const auto body_array = inner_world ? g::memory.read<std::uintptr_t>( inner_world + od::bvh::inner_body_array ) : 0;
+		const auto body_count = body_array ? g::memory.read<int>( body_array + od::bvh::body_array_count ) : 0;
 
 		if ( body_count <= 0 )
 		{
@@ -445,24 +445,24 @@ namespace systems {
 
 		for ( auto body_idx = 0; body_idx < body_count; ++body_idx )
 		{
-			const auto body = body_array + static_cast< std::uintptr_t >( body_idx ) * 88;
+			const auto body = body_array + static_cast< std::uintptr_t >( body_idx ) * od::bvh::body_stride;
 
-			if ( g::memory.read<std::uint32_t>( body + 0x40 ) != 2 )
+			if ( g::memory.read<std::uint32_t>( body + od::bvh::body_type ) != od::bvh::body_type_solid )
 			{
 				continue;
 			}
 
-			const auto bvh_nodes_ptr = g::memory.read<std::uintptr_t>( body + 0x18 );
+			const auto bvh_nodes_ptr = g::memory.read<std::uintptr_t>( body + od::bvh::body_nodes );
 			if ( !bvh_nodes_ptr )
 			{
 				continue;
 			}
 
-			const auto bvh_root = g::memory.read<int>( body );
+			const auto bvh_root = g::memory.read<int>( body + od::bvh::body_root );
 
 			if ( bvh_root < 0 )
 			{
-				const auto shape = g::memory.read<std::uintptr_t>( body + 0x28 );
+				const auto shape = g::memory.read<std::uintptr_t>( body + od::bvh::body_shape );
 				if ( shape )
 				{
 					detail::process_shape( shape, hull_vtable, mesh_vtable, global_table, fresh );
@@ -471,7 +471,7 @@ namespace systems {
 				continue;
 			}
 
-			const auto outer_node_count = std::max( { static_cast< std::uint32_t >( bvh_root + 1 ),static_cast< std::uint32_t >( g::memory.read<int>( body + 0x08 ) ),static_cast< std::uint32_t >( g::memory.read<int>( body + 0x10 ) ), } );
+			const auto outer_node_count = std::max( { static_cast< std::uint32_t >( bvh_root + 1 ),static_cast< std::uint32_t >( g::memory.read<int>( body + od::bvh::body_node_count_a ) ),static_cast< std::uint32_t >( g::memory.read<int>( body + od::bvh::body_node_count_b ) ), } );
 			if ( outer_node_count == 0 || outer_node_count > 0x100000 )
 			{
 				continue;
@@ -496,12 +496,12 @@ namespace systems {
 					continue;
 				}
 
-				const auto node = outer_buf.data( ) + static_cast< std::uintptr_t >( idx ) * 48;
-				const auto left = *reinterpret_cast< const int* >( node + 12 );
+				const auto node = outer_buf.data( ) + static_cast< std::uintptr_t >( idx ) * od::bvh::outer_node_stride;
+				const auto left = *reinterpret_cast< const int* >( node + od::bvh::outer_node_left );
 
 				if ( left == -1 )
 				{
-					const auto shape_ptr = *reinterpret_cast< const std::uintptr_t* >( node + 0x28 );
+					const auto shape_ptr = *reinterpret_cast< const std::uintptr_t* >( node + od::bvh::outer_node_shape );
 					if ( shape_ptr && seen.insert( shape_ptr ).second )
 					{
 						detail::process_shape( shape_ptr, hull_vtable, mesh_vtable, global_table, fresh );

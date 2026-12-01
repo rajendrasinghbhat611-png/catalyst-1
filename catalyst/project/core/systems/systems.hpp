@@ -39,7 +39,8 @@ namespace systems {
 			unknown,
 			player,
 			item,
-			projectile
+			projectile,
+			bomb
 		};
 
 		struct cached

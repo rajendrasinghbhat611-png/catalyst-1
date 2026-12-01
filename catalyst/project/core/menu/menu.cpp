@@ -169,52 +169,8 @@ void menu::draw_combat( )
 {
 	const auto [avail_w, avail_h] = zui::get_content_region_avail( );
 	const auto col_w = ( avail_w - 8.0f ) * 0.5f;
-	const auto& style = zui::get_style( );
 
-	{
-		const auto win = zui::detail::get_current_window( );
-		if ( win )
-		{
-			constexpr auto group_spacing{ 12.0f };
-			constexpr auto bar_h{ 22.0f };
-			auto gx = win->bounds.x + style.window_padding_x;
-			const auto gy = win->bounds.y + win->cursor_y;
-
-			for ( auto i = 0; i < 6; ++i )
-			{
-				auto [tw, th] = zdraw::measure_text( k_weapon_groups[ i ] );
-				const auto gr = zui::rect{ gx, gy, tw, bar_h };
-				const auto hov = zui::detail::mouse_hovered( gr ) && !zui::detail::overlay_blocking_input( );
-
-				if ( hov && zui::detail::mouse_clicked( ) )
-				{
-					this->m_weapon_group = i;
-				}
-
-				const auto sel = ( this->m_weapon_group == i );
-				const auto col = sel ? zui::get_accent_color( ) : zui::lerp( zdraw::rgba{ 100, 100, 100, 255 }, style.text, hov ? 1.0f : 0.0f );
-
-				zdraw::get_draw_list( ).add_text( gx, gy + ( bar_h - th ) * 0.5f, k_weapon_groups[ i ], nullptr, col );
-
-				if ( sel )
-				{
-					const auto accent = zui::get_accent_color( );
-					const auto trans = zdraw::rgba{ accent.r, accent.g, accent.b, 0 };
-					const auto fade = tw * 0.3f;
-					zdraw::get_draw_list( ).add_rect_filled_multi_color( gx, gy + bar_h - 2.0f, fade, 1.0f, trans, accent, accent, trans );
-					zdraw::get_draw_list( ).add_rect_filled( gx + fade, gy + bar_h - 2.0f, tw - fade * 2.0f, 1.0f, accent );
-					zdraw::get_draw_list( ).add_rect_filled_multi_color( gx + tw - fade, gy + bar_h - 2.0f, fade, 1.0f, accent, trans, trans, accent );
-				}
-
-				gx += tw + group_spacing;
-			}
-
-			win->cursor_y += bar_h + style.item_spacing_y;
-			win->line_height = 0.0f;
-		}
-	}
-
-	auto& cfg = settings::g_combat.groups[ this->m_weapon_group ];
+	auto& cfg = settings::g_combat.cfg;
 
 	if ( zui::begin_group_box( "aimbot", col_w ) )
 	{
@@ -270,6 +226,21 @@ void menu::draw_combat( )
 		zui::end_group_box( );
 	}
 
+	zui::new_line( );
+
+	if ( zui::begin_group_box( "ragebot", col_w ) )
+	{
+		zui::checkbox( "enabled##rb", cfg.ragebot.enabled );
+		zui::keybind( "key##rb", cfg.ragebot.key );
+		zui::slider_int( "fov##rb", cfg.ragebot.fov, 1, 360 );
+		zui::checkbox( "autofire##rb", cfg.ragebot.autofire );
+		zui::checkbox( "head only##rb", cfg.ragebot.head_only );
+		zui::checkbox( "predictive##rb", cfg.ragebot.predictive );
+		zui::end_group_box( );
+	}
+
+	zui::same_line( );
+
 	if ( zui::begin_group_box( "other", col_w ) )
 	{
 		zui::checkbox( "penetration crosshair##ot", settings::g_combat.m_other.penetration_crosshair );
@@ -319,7 +290,6 @@ void menu::draw_esp( )
 			}
 
 			zui::color_picker( "visible##bx", p.m_box.visible_color );
-			zui::color_picker( "occluded##bx", p.m_box.occluded_color );
 			zui::end_popup( );
 		}
 
@@ -328,7 +298,6 @@ void menu::draw_esp( )
 		{
 			zui::slider_float( "thickness##sk", p.m_skeleton.thickness, 0.5f, 4.0f, "%.1f" );
 			zui::color_picker( "visible##sk", p.m_skeleton.visible_color );
-			zui::color_picker( "occluded##sk", p.m_skeleton.occluded_color );
 			zui::end_popup( );
 		}
 
@@ -390,7 +359,6 @@ void menu::draw_esp( )
 			zui::checkbox( "fill##hx", p.m_hitboxes.fill );
 			zui::checkbox( "outline##hx", p.m_hitboxes.outline );
 			zui::color_picker( "visible##hx", p.m_hitboxes.visible_color );
-			zui::color_picker( "occluded##hx", p.m_hitboxes.occluded_color );
 			zui::end_popup( );
 		}
 
@@ -506,36 +474,33 @@ void menu::draw_esp( )
 
 		zui::end_group_box( );
 	}
+
+	zui::same_line( );
+
+	if ( zui::begin_group_box( "bomb", col_w ) )
+	{
+		auto& b = settings::g_esp.m_bomb;
+
+		zui::checkbox( "enabled##bomb", b.enabled );
+		zui::checkbox( "timer##bomb", b.timer );
+		zui::checkbox( "distance##bomb", b.distance );
+		zui::checkbox( "defuse alert##bomb", b.defuse_alert );
+
+		if ( zui::begin_popup( "##bomb_colors", 200.0f ) )
+		{
+			zui::color_picker( "color##bomb", b.color );
+			zui::color_picker( "defuse##bomb", b.defuse_color );
+			zui::end_popup( );
+		}
+
+		zui::end_group_box( );
+	}
 }
 
 void menu::draw_misc( )
 {
 	const auto [avail_w, avail_h] = zui::get_content_region_avail( );
 	const auto col_w = ( avail_w - 8.0f ) * 0.5f;
-
-	if ( zui::begin_group_box( "main", col_w ) )
-	{
-		zui::checkbox( "grenade prediction##gr", settings::g_misc.m_grenades.enabled );
-
-		if ( zui::begin_popup( "##gr_popup", 200.0f ) )
-		{
-			zui::checkbox( "local only##gr", settings::g_misc.m_grenades.local_only );
-			zui::color_picker( "color##gr", settings::g_misc.m_grenades.color );
-			zui::end_popup( );
-		}
-
-		zui::checkbox( "limit fps##fps", settings::g_misc.limit_fps );
-
-		if ( zui::begin_popup( "##fps_popup", 200.0f ) )
-		{
-			zui::slider_int( "fps limit##fps", settings::g_misc.fps_limit, 30, 1000 );
-			zui::end_popup( );
-		}
-
-		zui::end_group_box( );
-	}
-
-	zui::same_line( );
 
 	if ( zui::begin_group_box( "config", col_w ) )
 	{

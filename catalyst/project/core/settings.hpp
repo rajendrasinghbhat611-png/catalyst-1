@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 namespace settings {
 
@@ -24,6 +24,20 @@ namespace settings {
 			config::f<bool, "predictive"> predictive{ true };
 
 			CONFIG_MEMBERS( enabled, key, fov, smoothing, autowall, min_damage, head_only, visible_only, draw_fov, fov_color, predictive )
+		};
+
+		struct ragebot
+		{
+			config::f<bool, "enabled"> enabled{ false };
+			config::f<int, "key"> key{ VK_XBUTTON2 };
+
+			config::f<int, "fov"> fov{ 180 };
+
+			config::f<bool, "autofire"> autofire{ true };
+			config::f<bool, "head only"> head_only{ true };
+			config::f<bool, "predictive"> predictive{ true };
+
+			CONFIG_MEMBERS( enabled, key, fov, autofire, head_only, predictive )
 		};
 
 		struct triggerbot
@@ -67,6 +81,7 @@ namespace settings {
 		{
 			aimbot aimbot{};
 			triggerbot triggerbot{};
+			ragebot ragebot{};
 
 			void register_config( std::string_view category )
 			{
@@ -75,30 +90,17 @@ namespace settings {
 
 				sub = category; sub += " - aimbot"; aimbot.register_config( sub );
 				sub = category; sub += " - triggerbot"; triggerbot.register_config( sub );
+				sub = category; sub += " - ragebot"; ragebot.register_config( sub );
 			}
 		};
 
-		static constexpr std::uint32_t k_group_count{ 6 };
-
-		std::array<group_config, k_group_count> groups{};
+		// one shared config for every weapon type
+		group_config cfg{};
 		config::g<other, "other"> m_other{};
-
-		group_config& get( std::uint32_t weapon_type )
-		{
-			const auto idx = weapon_type - cstypes::pistol;
-			return this->groups[ idx < k_group_count ? idx : 2 ];
-		}
-
-		const group_config& get( std::uint32_t weapon_type ) const
-		{
-			const auto idx = weapon_type - cstypes::pistol;
-			return this->groups[ idx < k_group_count ? idx : 2 ];
-		}
 
 		void register_config( std::string_view category )
 		{
-			static constexpr std::array<std::string_view, k_group_count> k_suffixes{ "pistol", "smg", "rifle", "shotgun", "sniper", "lmg" };
-			::config::register_array( this->groups, category, k_suffixes );
+			this->cfg.register_config( category );
 			::config::register_one( this->m_other, category );
 		}
 	};
@@ -120,9 +122,8 @@ namespace settings {
 				config::f<float, "corner length"> corner_length{ 10.0f };
 
 				config::f<zdraw::rgba, "visible color"> visible_color{ { 140, 150, 235, 255 } };
-				config::f<zdraw::rgba, "occluded color"> occluded_color{ { 110, 115, 170, 180 } };
 
-				CONFIG_MEMBERS( enabled, style, fill, outline, corner_length, visible_color, occluded_color )
+				CONFIG_MEMBERS( enabled, style, fill, outline, corner_length, visible_color )
 			};
 
 			config::g<box, "box"> m_box{};
@@ -133,9 +134,8 @@ namespace settings {
 				config::f<float, "thickness"> thickness{ 1.0f };
 
 				config::f<zdraw::rgba, "visible color"> visible_color{ { 170, 175, 220, 255 } };
-				config::f<zdraw::rgba, "occluded color"> occluded_color{ { 130, 135, 180, 180 } };
 
-				CONFIG_MEMBERS( enabled, thickness, visible_color, occluded_color )
+				CONFIG_MEMBERS( enabled, thickness, visible_color )
 			};
 
 			config::g<skeleton, "skeleton"> m_skeleton{};
@@ -145,12 +145,11 @@ namespace settings {
 				config::f<bool, "enabled"> enabled{ true };
 
 				config::f<zdraw::rgba, "visible color"> visible_color{ { 150, 160, 240, 10 } };
-				config::f<zdraw::rgba, "occluded color"> occluded_color{ { 115, 120, 185, 10 } };
 
 				config::f<bool, "fill"> fill{ true };
 				config::f<bool, "outline"> outline{ true };
 
-				CONFIG_MEMBERS( enabled, visible_color, occluded_color, fill, outline )
+				CONFIG_MEMBERS( enabled, visible_color, fill, outline )
 			};
 
 			config::g<hitboxes, "hitboxes"> m_hitboxes{};
@@ -259,6 +258,21 @@ namespace settings {
 		};
 		config::g<player, "player"> m_player{};
 
+		struct bomb
+		{
+			config::f<bool, "enabled"> enabled{ true };
+			config::f<bool, "timer"> timer{ true };
+			config::f<bool, "distance"> distance{ true };
+			config::f<bool, "defuse alert"> defuse_alert{ true };
+
+			config::f<zdraw::rgba, "color"> color{ { 235, 130, 95, 220 } };
+			config::f<zdraw::rgba, "defuse color"> defuse_color{ { 120, 220, 140, 240 } };
+
+			CONFIG_MEMBERS( enabled, timer, distance, defuse_alert, color, defuse_color )
+		};
+
+		config::g<bomb, "bomb"> m_bomb{};
+
 		struct item
 		{
 			config::f<bool, "enabled"> enabled{ true };
@@ -341,26 +355,16 @@ namespace settings {
 
 		config::g<projectile, "projectile"> m_projectile{};
 
-		CONFIG_MEMBERS( m_player, m_item, m_projectile )
+		CONFIG_MEMBERS( m_player, m_item, m_projectile, m_bomb )
 	};
 
 	struct misc
 	{
-		struct grenades
+		// no misc toggles right now; grouping kept so config categories stay stable
+		void register_config( std::string_view category )
 		{
-			config::f<bool, "enabled"> enabled{ true };
-			config::f<bool, "local only"> local_only{ true };
-			config::f<zdraw::rgba, "color"> color{ { 170, 175, 220, 200 } };
-
-			CONFIG_MEMBERS( enabled, local_only, color )
-		};
-
-		config::g<grenades, "grenades"> m_grenades{};
-
-		config::f<bool, "limit fps"> limit_fps{ true };
-		config::f<int, "fps limit"> fps_limit{ 240 };
-
-		CONFIG_MEMBERS( m_grenades, limit_fps, fps_limit )
+			( void )category;
+		}
 	};
 
 	inline combat g_combat{};

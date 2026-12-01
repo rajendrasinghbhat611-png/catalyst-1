@@ -1,5 +1,30 @@
 #include <stdafx.hpp>
 
+namespace
+{
+	BOOL CALLBACK find_game_window_proc( HWND hwnd, LPARAM param )
+	{
+		DWORD pid{};
+		::GetWindowThreadProcessId( hwnd, &pid );
+
+		if ( pid && pid == g::memory.id( ) && ::IsWindowVisible( hwnd ) )
+		{
+			*reinterpret_cast< HWND* >( param ) = hwnd;
+			return FALSE;
+		}
+
+		return TRUE;
+	}
+
+	// foreground restore target; FindWindowW is unreliable for the sdl window
+	HWND find_game_window( )
+	{
+		HWND result{};
+		::EnumWindows( find_game_window_proc, reinterpret_cast< LPARAM >( &result ) );
+		return result;
+	}
+}
+
 bool render::initialize( )
 {
 	if ( !this->register_window_class( ) )
@@ -87,7 +112,7 @@ void render::run( )
 				features::esp::g_player.on_render( draw_list );
 				features::esp::g_item.on_render( draw_list );
 				features::esp::g_projectile.on_render( draw_list );
-				features::misc::g_grenades.on_render( draw_list );
+				features::esp::g_bomb.on_render( draw_list );
 				features::combat::g_legit.on_render( draw_list );
 			}
 
@@ -99,13 +124,6 @@ void render::run( )
 		{
 			break;
 		}
-
-		if ( settings::g_misc.limit_fps )
-		{
-			static timing::limiter limiter( settings::g_misc.fps_limit );
-			limiter.set_target( settings::g_misc.fps_limit );
-			limiter.limit( );
-		}
 	}
 }
 
@@ -114,13 +132,13 @@ void render::update_input_window( )
 	const auto open = g::menu.is_open( );
 	const auto style = ::GetWindowLongW( this->m_hwnd, GWL_EXSTYLE );
 
-	if ( open )
+	const auto desired = open ? ( style & ~WS_EX_TRANSPARENT ) : ( style | WS_EX_TRANSPARENT );
+
+	if ( desired != style )
 	{
-		::SetWindowLongW( this->m_hwnd, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT );
-	}
-	else
-	{
-		::SetWindowLongW( this->m_hwnd, GWL_EXSTYLE, style | WS_EX_TRANSPARENT );
+		::SetWindowLongW( this->m_hwnd, GWL_EXSTYLE, desired );
+		// layered windows only refresh hit-testing after a frame change
+		::SetWindowPos( this->m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED );
 	}
 
 	if ( open && !this->m_was_open )
@@ -143,24 +161,42 @@ void render::update_input_window( )
 	}
 	else if ( !open && this->m_was_open )
 	{
-		if ( this->m_prev_foreground )
+		auto target = this->m_prev_foreground;
+
+		// never hand focus back to one of our own windows
+		if ( target )
+		{
+			DWORD pid{};
+			::GetWindowThreadProcessId( target, &pid );
+			if ( pid == ::GetCurrentProcessId( ) )
+			{
+				target = nullptr;
+			}
+		}
+
+		if ( !target )
+		{
+			target = find_game_window( );
+		}
+
+		if ( target )
 		{
 			const auto my_thread = ::GetCurrentThreadId( );
-			const auto prev_thread = ::GetWindowThreadProcessId( this->m_prev_foreground, nullptr );
+			const auto prev_thread = ::GetWindowThreadProcessId( target, nullptr );
 
 			if ( prev_thread && prev_thread != my_thread )
 			{
 				::AttachThreadInput( my_thread, prev_thread, TRUE );
-				::SetForegroundWindow( this->m_prev_foreground );
+				::SetForegroundWindow( target );
 				::AttachThreadInput( my_thread, prev_thread, FALSE );
 			}
 			else
 			{
-				::SetForegroundWindow( this->m_prev_foreground );
+				::SetForegroundWindow( target );
 			}
-
-			this->m_prev_foreground = nullptr;
 		}
+
+		this->m_prev_foreground = nullptr;
 	}
 
 	this->m_was_open = open;

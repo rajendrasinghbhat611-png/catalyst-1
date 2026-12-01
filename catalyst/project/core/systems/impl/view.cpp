@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace systems {
 
@@ -12,12 +12,12 @@ namespace systems {
 			return;
 		}
 
-		const auto view = view_render + 0x10;
+		const auto view = view_render + od::view::camera;
 		if ( view )
 		{
-			this->m_origin = g::memory.read<math::vector3>( view + 0x0 );
-			this->m_angles = g::memory.read<math::vector3>( view + 0xc );
-			this->m_fov = g::memory.read<float>( view + 0x18 );
+			this->m_origin = g::memory.read<math::vector3>( view + od::view::origin );
+			this->m_angles = g::memory.read<math::vector3>( view + od::view::angles );
+			this->m_fov = g::memory.read<float>( view + od::view::fov );
 		}
 		else
 		{

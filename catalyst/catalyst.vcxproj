@@ -54,7 +54,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <UACExecutionLevel>RequireAdministrator</UACExecutionLevel>
+      <UACExecutionLevel>AsInvoker</UACExecutionLevel>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -63,7 +63,7 @@
     <ClCompile Include="project\core\features\impl\esp\item.cpp" />
     <ClCompile Include="project\core\features\impl\esp\player.cpp" />
     <ClCompile Include="project\core\features\impl\esp\projectile.cpp" />
-    <ClCompile Include="project\core\features\impl\misc\grenades.cpp" />
+    <ClCompile Include="project\core\features\impl\esp\bomb.cpp" />
     <ClCompile Include="project\core\features\impl\misc\impacts.cpp" />
     <ClCompile Include="project\core\menu\menu.cpp" />
     <ClCompile Include="project\core\systems\impl\bones.cpp" />

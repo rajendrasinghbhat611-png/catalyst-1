@@ -1,4 +1,4 @@
-#include <stdafx.hpp>
+﻿#include <stdafx.hpp>
 
 namespace features::esp {
 
@@ -16,7 +16,7 @@ namespace features::esp {
 			return;
 		}
 
-		const auto current_time = g::memory.read<float>( global_vars + 0x30 );
+		const auto current_time = g::memory.read<float>( global_vars + od::gvars::curtime );
 
 		for ( const auto& player : systems::g_collector.players( ) )
 		{
@@ -41,12 +41,12 @@ namespace features::esp {
 
 			if ( cfg.m_box.enabled )
 			{
-				this->add_box( draw_list, bounds, cfg.m_box, player.is_visible );
+				this->add_box( draw_list, bounds, cfg.m_box );
 			}
 
 			if ( cfg.m_skeleton.enabled )
 			{
-				this->add_skeleton( draw_list, bones, cfg.m_skeleton, player.is_visible );
+				this->add_skeleton( draw_list, bones, cfg.m_skeleton );
 			}
 
 			if ( cfg.m_hitboxes.enabled )
@@ -81,9 +81,9 @@ namespace features::esp {
 		}
 	}
 
-	void player::add_box( zdraw::draw_list& draw_list, const systems::bounds::data& bounds, const settings::esp::player::box& cfg, bool is_visible )
+	void player::add_box( zdraw::draw_list& draw_list, const systems::bounds::data& bounds, const settings::esp::player::box& cfg )
 	{
-		const auto& color = is_visible ? cfg.visible_color.value : cfg.occluded_color.value;
+		const auto& color = cfg.visible_color.value;
 
 		const auto x = std::floorf( bounds.min.x );
 		const auto y = std::floorf( bounds.min.y );
@@ -138,9 +138,9 @@ namespace features::esp {
 		}
 	}
 
-	void player::add_skeleton( zdraw::draw_list& draw_list, const systems::bones::data& bones, const settings::esp::player::skeleton& cfg, bool is_visible )
+	void player::add_skeleton( zdraw::draw_list& draw_list, const systems::bones::data& bones, const settings::esp::player::skeleton& cfg )
 	{
-		const auto& color = is_visible ? cfg.visible_color.value : cfg.occluded_color.value;
+		const auto& color = cfg.visible_color.value;
 
 		constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 19> connections
 		{ {
@@ -181,7 +181,7 @@ namespace features::esp {
 
 	void player::add_hitboxes( zdraw::draw_list& draw_list, const systems::bones::data& bones, const systems::collector::player& player, const settings::esp::player::hitboxes& cfg, float current_time )
 	{
-		const auto& color = player.is_visible ? cfg.visible_color.value : cfg.occluded_color.value;
+		const auto& color = cfg.visible_color.value;
 		const auto eye_pos = systems::g_view.origin( );
 
 		auto& anim = this->m_animations[ player.controller ];
